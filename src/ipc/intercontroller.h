@@ -44,6 +44,12 @@ typedef enum
      */
     INTERCONTROLLER_SIG_IRQ2,
 
+    /**
+     * @brief Swap read or write signal. 
+     * Indicates the completion of a read or write from swap to RAM.
+     */
+    INTERCONTROLLER_SIG_IRQ3,
+
     /** 
      * @brief Error signal.
      * Used to indicate an internal emulator error or an invalid signal state. 

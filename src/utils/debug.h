@@ -9,17 +9,12 @@
 #ifndef DEBUG_H
 #define DEBUG_H
 
-/**
- * @brief Global debug flag.
- * Set to 1 to enable debugging outputs and state tables, 0 to disable.
- */
-#define DEBUG 1
-
-/**
- * @brief Debug flag to see prints from queue.
- * Set to 1 to enable the prints of Full and Empty Queue or 0 to disable.
- */
-#define DEBUG_QUEUE 0
+// Debug Flags
+#define DEBUG                   1
+#define DEBUG_BUILD             1
+#define DEBUG_QUEUE             0
+#define DEBUG_CHILD_SYSCALL     1
+#define DEBUG_CHILD_PIPE        1
 
 /**
  * @brief X-Macro list for the debug table columns.
@@ -27,14 +22,16 @@
  * Defines the layout of the state visualization table.
  * Format: X(ID, "Column Title", width_in_characters)
  */
-#define PRINT_COLS_TABLE                                 \
-    X(CHILD,          "CHILD",           6)              \
-    X(PID,            "PID",             8)              \
-    X(PC,             "PC",              6)              \
-    X(N,              "N",               6)              \
-    X(STATE,          "STATE",          12)              \
-    X(READ_SYSCALLS,  "RECV",            8)              \
-    X(WRITE_SYSCALLS, "SEND",            8)
+#define PRINT_COLS_TABLE                                    \
+    X(CHILD,          "CHILD",           6)                 \
+    X(PID,            "PID",             8)                 \
+    X(PC,             "PC",              6)                 \
+    X(N,              "N",               6)                 \
+    X(STATE,          "STATE",          12)                 \
+    X(READ_SYSCALLS,  "RECV",            8)                 \
+    X(WRITE_SYSCALLS, "SEND",            8)                 \
+    X(WRITE_SYSCALLS, "SEND",            8)                 \
+    X(WRITE_SYSCALLS, "SEND",            8)                 \
 
 /**
  * @brief Calculates the total width of the table.

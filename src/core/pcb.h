@@ -11,11 +11,9 @@
 #define PCB_H
 
 #include <sys/types.h>
-#include <signal.h>
 
 #include "ipc/pipes.h"
 #include "process/child.h"
-#include "utils/debug.h"
 #include "utils/queue.h"
 
 // Total number of simulated application processes.
@@ -29,12 +27,12 @@
  * 
  * Ensures compile-time generation of exactly NUM_CHILDREN items.
  */
-#define CHILDREN_LIST   \
-    X(0)                \
-    X(1)                \
-    X(2)                \
-    X(3)                \
-    X(4)                \
+#define CHILDREN_LIST           \
+    X(0)                        \
+    X(1)                        \
+    X(2)                        \
+    X(3)                        \
+    X(4)                        \
     X(5)
 
 /**
@@ -42,11 +40,13 @@
  */
 typedef enum
 {
-    PCB_STATE_READY = 0,  // Process is ready to run
-    PCB_STATE_WAIT_RECV,  // Process is blocked waiting for a read (recv)
-    PCB_STATE_WAIT_SEND,  // Process is blocked waiting for a write (send)
-    PCB_STATE_RUNNING,    // Process is currently executing
-    PCB_STATE_DONE        // Process has finished execution
+    PCB_STATE_READY = 0,        // Process is ready to run
+    PCB_STATE_WAIT_RECV,        // Process is blocked waiting for a read (recv)
+    PCB_STATE_WAIT_SEND,        // Process is blocked waiting for a write (send)
+    PCB_STATE_WAIT_READ_SWAP,   // Process is blocked waiting for a swap (read)
+    PCB_STATE_WAIT_WRITE_SWAP,  // Process is blocked waiting for a swap (write)
+    PCB_STATE_RUNNING,          // Process is currently executing
+    PCB_STATE_DONE              // Process has finished execution
 } PcbState;
 
 /**
@@ -56,11 +56,13 @@ typedef enum
  * the enum declaration order.
  */
 static const char * const pcb_state_strings[] = {
-    [PCB_STATE_READY]       = "READY",
-    [PCB_STATE_WAIT_RECV]   = "WAIT_RECV",
-    [PCB_STATE_WAIT_SEND]   = "WAIT_SEND",
-    [PCB_STATE_RUNNING]     = "RUNNING",
-    [PCB_STATE_DONE]        = "DONE"
+    [PCB_STATE_READY]           = "READY",
+    [PCB_STATE_WAIT_RECV]       = "WAIT_RECV",
+    [PCB_STATE_WAIT_SEND]       = "WAIT_SEND",
+    [PCB_STATE_WAIT_READ_SWAP]  = "WAIT_RSWP",
+    [PCB_STATE_WAIT_WRITE_SWAP] = "WAIT_WSWP",
+    [PCB_STATE_RUNNING]         = "RUNNING",
+    [PCB_STATE_DONE]            = "DONE"
 };
 
 /**
@@ -68,8 +70,11 @@ static const char * const pcb_state_strings[] = {
  */
 typedef struct
 {
-    int nread;            // Total number of read syscalls executed
-    int nwrite;           // Total number of write syscalls executed
+    int nread;          // Total number of read syscalls executed
+    int nwrite;         // Total number of write syscalls executed
+    int nhit;          // Total number of page hits
+    int nmiss_dirty;    // Total number of page substitution in a dirty page
+    int nmiss_clean;    // Total number of page substitution in a clean page
 } pcb_data_t;
 
 /**

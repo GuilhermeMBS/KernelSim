@@ -10,18 +10,16 @@
 #ifndef CHILD_H
 #define CHILD_H
 
-/**
- * @brief Inter-Process Communication (IPC) operations.
- *
- * Represents the "fake" system calls requested by the application 
- * process to the KernelSim via the write pipe.
- */
-typedef enum
-{
-    CHILD_OP_WRITE = 1, // Request to send the current PC to the partner
-    CHILD_OP_READ,      // Request to receive the partner's PC into N
-    CHILD_OP_DONE
-} ChildOp;
+#define CHILD_WRITE 0x80 // Write Operation Signal
+#define CHILD_READ  0x40 // Read Operation Signal
+#define CHILD_DONE  0x20 // Done Operation Signal
+#define CHILD_MEM   0x10 // Memory Access Operation
+
+// Boolean that verifies the memory syscall flag
+#define IS_MEM_SYSCALL(op)  ((op & CHILD_MEM) == CHILD_MEM)
+#define IS_CHILD_WRITE(op)  ((op & CHILD_WRITE) == CHILD_WRITE)
+#define IS_CHILD_READ(op)   ((op & CHILD_READ) == CHILD_READ)
+#define GET_CHILD_PAGE(op)  ((op & 0x0F))
 
 /**
  * @brief Process context stored in shared memory.

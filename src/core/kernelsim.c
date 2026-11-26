@@ -23,6 +23,7 @@
 #include <sys/wait.h>
 
 #include "kernelsim.h"
+#include "memory.h"
 #include "pcb.h"
 #include "ipc/intercontroller.h"
 #include "process/child.h"
@@ -34,22 +35,23 @@
 
 // Macro for the Name of the Brother Pipes for X-Macro
 #define BROTHER_PIPES(id)   brother_p##id
-#define BROTHER_IDX(id)     ((id + 1) - 2*(id % 2))     // Brother Index Macro
+#define BROTHER_IDX(id)     ((id + 1) - 2*(id % 2))         // Brother Index Macro
 
-static pcb_child_t children[NUM_CHILDREN];              // Children PCB Array
-static pcb_controller_t controller;                     // Intercontroller Pipe
-static child_data_t *shared_context[NUM_CHILDREN];      // Context Pointers
-static int shmids[NUM_CHILDREN];                        // Shared Memory ID
-static int children_done = 0;                           // Counter of children in Done State
+static pcb_child_t children[NUM_CHILDREN];                  // Children PCB Array
+static pcb_controller_t controller;                         // Intercontroller Pipe
+static child_data_t *shared_context[NUM_CHILDREN];          // Context Pointers
+static int shmids[NUM_CHILDREN];                            // Shared Memory ID
+static int children_done = 0;                               // Counter of children in Done State
 
 // Currently running child ID, or EMPTY if CPU is idle
 static int curr_child = DEBUG_RET_EMPTY_QUEUE;
-static bool running = false;                            // Global Simulation State Flag
-static bool context_triggered = false;                  // CTRL-Z Flag
+static bool running = false;                                // Global Simulation State Flag
+static bool context_triggered = false;                      // CTRL-Z Flag
 
-QUEUE_INIT(children_ready, NUM_CHILDREN);               // Queue for Ready Processes
-QUEUE_INIT(children_recv, NUM_CHILDREN);                // Queue for Waiting Recv Syscall
-QUEUE_INIT(children_send, NUM_CHILDREN);                // Queue for Waiting Send Syscall
+QUEUE_INIT(children_ready, NUM_CHILDREN);                   // Queue for Ready Processes
+QUEUE_INIT(children_recv, NUM_CHILDREN);                    // Queue for Waiting Recv Syscall
+QUEUE_INIT(children_send, NUM_CHILDREN);                    // Queue for Waiting Send Syscall
+QUEUE_INIT(children_swap, NUM_CHILDREN * CHILD_NUM_PAGES);  // Queue for Swap Syscall
 
 // Allocate brother pipes (Kernel fake pipes for peer-to-peer data buffering)
 #define X(id) QUEUE_INIT(BROTHER_PIPES(id), BROTHER_PIPE_SIZE);
@@ -57,7 +59,7 @@ CHILDREN_LIST
 #undef X
 
 // Array of pointers to brother pipes for indexed access
-static queue_t *brother_pipes[] = {
+static queue_t *brother_pipes[NUM_CHILDREN] = {
 #define X(id) &BROTHER_PIPES(id),
     CHILDREN_LIST
 #undef X
@@ -193,6 +195,49 @@ _kernelsim_save_ctx(void)
     return DEBUG_RET_SUCCESS;
 }
 
+
+static void
+_kernelsim_mem_op(int op)
+{
+    uint8_t page = GET_CHILD_PAGE(op);
+    DebugRet page_code = memory_get_page(&page_table[curr_child][page]);
+
+    switch (page_code) {
+        case MEMORY_CASE_HIT:
+        {
+            // Set dirty bit to 1 if it's an write operation
+            if (IS_CHILD_WRITE(op)) SET_FRAME_DIRTY(page_table[curr_child][page].frame);
+
+            page_table[curr_child][page].when = children[curr_child].ctx.pc;
+            children[curr_child].data.nhit++;
+            kill(children[curr_child].pid, SIGCONT);
+
+            break;
+        }
+
+        case MEMORY_CASE_MISS_CLEAN:
+        {
+            // mesmo de hit, praticamente
+        }
+
+        case MEMORY_CASE_MISS_RDIRTY:
+        {
+            children[curr_child].state = PCB_STATE_WAIT_READ_SWAP;
+            children[curr_child].data.nmiss_dirty++;
+            // queue_put(&children_swap, )
+            break;
+        }
+
+        case MEMORY_CASE_MISS_WDIRTY:
+        {
+            children[curr_child].state = PCB_STATE_WAIT_WRITE_SWAP;
+            children[curr_child].data.nmiss_dirty++;
+            // queue_put(&children_swap, );
+            break;
+        }
+    }
+}
+
 /**
  * @brief Core interrupt handler for signals sent by the Intercontroller.
  * 
@@ -223,6 +268,7 @@ _kernelsim_handle_irq(IntercontrollerSig signal)
                 children[curr_child].state = PCB_STATE_RUNNING;
                 kill(children[curr_child].pid, SIGCONT);
             }
+
             break;
         }
 
@@ -241,6 +287,7 @@ _kernelsim_handle_irq(IntercontrollerSig signal)
                 children[child_to_move].state = PCB_STATE_READY;
                 queue_put(&children_ready, child_to_move);
             }
+
             break;
         }
         
@@ -248,6 +295,7 @@ _kernelsim_handle_irq(IntercontrollerSig signal)
         case INTERCONTROLLER_SIG_IRQ2:
         {
             int child_to_move = queue_get(&children_send);
+
             if (child_to_move != DEBUG_RET_EMPTY_QUEUE) {
                 // Deposit data into the internal brother queue
                 queue_put(
@@ -258,6 +306,19 @@ _kernelsim_handle_irq(IntercontrollerSig signal)
                 children[child_to_move].state = PCB_STATE_READY;
                 queue_put(&children_ready, child_to_move);
             }
+
+            break;
+        }
+
+        // SWAP Operation Concluded
+        case INTERCONTROLLER_SIG_IRQ3:
+        {
+            int child = queue_get(&children_swap);
+
+            if (child != DEBUG_RET_EMPTY_QUEUE) {
+                // things to do 
+            }
+
             break;
         }
 
@@ -276,42 +337,43 @@ _kernelsim_handle_irq(IntercontrollerSig signal)
  * @param op The syscall operation requested (CHILD_OP_WRITE or CHILD_OP_READ).
  */
 static void
-_kernelsim_handle_syscall(ChildOp op)
+_kernelsim_handle_syscall(int op)
 {
+    kill(children[curr_child].pid, SIGSTOP);
+    _kernelsim_save_ctx();
+
     switch (op) {
-        case CHILD_OP_WRITE:
+        case CHILD_WRITE:
         {
-            kill(children[curr_child].pid, SIGSTOP);
-            _kernelsim_save_ctx();
             queue_put(&children_send, curr_child);
             children[curr_child].data.nwrite++;
             children[curr_child].state = PCB_STATE_WAIT_SEND;
             break;
         }
 
-        case CHILD_OP_READ:
+        case CHILD_READ:
         {
-            kill(children[curr_child].pid, SIGSTOP);
-            _kernelsim_save_ctx();
             queue_put(&children_recv, curr_child);
             children[curr_child].data.nread++;
             children[curr_child].state = PCB_STATE_WAIT_RECV;
             break;
         }
 
-        case CHILD_OP_DONE:
+        case CHILD_DONE:
         {
-            kill(children[curr_child].pid, SIGSTOP);
-            _kernelsim_save_ctx();
             children[curr_child].state = PCB_STATE_DONE;
             children_done++;
             break;
         }
 
-        default: puts("[Undefined Child OP Signal]"); // Exit early to avoid bad state
+        // Memory Operation Case or UB
+        default:
+        {
+            (IS_MEM_SYSCALL(op)) ? _kernelsim_mem_op(op) : perror("[Undefined Child OP Signal]");
+        }
     }
 
-    // Don't lose a cycle: Voluntarily yield the CPU
+    // Don't lose a cycle: voluntarily yield the CPU
     curr_child = queue_get(&children_ready);
     if (curr_child != DEBUG_RET_EMPTY_QUEUE) children[curr_child].state = PCB_STATE_RUNNING;
 }
@@ -498,8 +560,8 @@ _kernelsim_engine(void)
      * Validates curr_child to prevent negative index access when CPU is idle (-702)
      */
     if (curr_child != DEBUG_RET_EMPTY_QUEUE && (fds[curr_child].revents & POLLIN)) {
-        ChildOp op;
-        int bytes_read = read(fds[curr_child].fd, &op, sizeof(ChildOp));
+        int op;
+        int bytes_read = read(fds[curr_child].fd, &op, sizeof(int));
         
         if (bytes_read > 0) {
             // Only accept syscalls if the process is genuinely running
@@ -513,6 +575,35 @@ _kernelsim_engine(void)
 
     #undef POLL_SIZE
     #undef POLL_IC_IDX
+}
+
+
+static inline void
+_kernelsim_cleanup()
+{
+    kill(controller.pid, SIGSTOP); // Stops Intercontroller
+    puts("\n[All Children Processes Have Finished]");
+
+    // Close all Kernel Pipes
+    for (int i = 0; i < NUM_CHILDREN; i++) {
+        close(children[i].child.to[WRITE]);
+        close(children[i].child.from[READ]);
+    }
+    close(controller.child.to[WRITE]);
+    close(controller.child.from[READ]);
+    
+    puts("[All Pipes Successfully Closed]");
+
+    // Destroy Shared Memories
+    for (int i = 0; i < NUM_CHILDREN; i++) {
+        shmdt(shared_context[i]);
+        shmctl(shmids[i], IPC_RMID, NULL);
+    }
+    puts("[Shared Memory Segments Detached and Removed]");
+    puts("[System Idle and Intercontroller Stoped]");
+
+    puts("\n[Press CTRL-Z to view final states]");
+    puts("[Press CTRL-C to safely terminate the system]");
 }
 
 /**
@@ -567,7 +658,7 @@ kernelsim_start(void)
     while (true) {
         // Checks CTRL-Z Signal
         if (context_triggered) {
-            #if DEBUG
+#if DEBUG
             if (running) {
                 _kernelsim_pause();
                 puts("[Kernel Simulation Paused]");
@@ -582,9 +673,9 @@ kernelsim_start(void)
                 running = true;
                 _kernelsim_resume();
             }
-            #else
+#else
             _kernelsim_state();
-            #endif
+#endif
 
             context_triggered = false;
         }
@@ -596,30 +687,7 @@ kernelsim_start(void)
             static bool cleaned_up = false;
             
             if (!cleaned_up) {
-                kill(controller.pid, SIGSTOP); // Stops Intercontroller
-                puts("\n[All Children Processes Have Finished]");
-
-                // Close all Kernel Pipes
-                for (int i = 0; i < NUM_CHILDREN; i++) {
-                    close(children[i].child.to[WRITE]);
-                    close(children[i].child.from[READ]);
-                }
-                close(controller.child.to[WRITE]);
-                close(controller.child.from[READ]);
-                
-                puts("[All Pipes Successfully Closed]");
-
-                // Destroy Shared Memories
-                for (int i = 0; i < NUM_CHILDREN; i++) {
-                    shmdt(shared_context[i]);
-                    shmctl(shmids[i], IPC_RMID, NULL);
-                }
-                puts("[Shared Memory Segments Detached and Removed]");
-                puts("[System Idle and Intercontroller Stoped]");
-
-                puts("\n[Press CTRL-Z to view final states]");
-                puts("[Press CTRL-C to safely terminate the system]");
-                
+                _kernelsim_cleanup();
                 cleaned_up = true;
             }
             
@@ -629,7 +697,6 @@ kernelsim_start(void)
 
     }
 }
-
 
 #undef WRITE
 #undef READ

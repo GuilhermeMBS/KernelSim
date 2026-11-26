@@ -26,7 +26,7 @@ main(void)
     sleep(1);
     puts("\n[Kernel Simulation Ready]");
 
-    #if DEBUG
+    #if DEBUG_BUILD
     _wait_enter("[Press ENTER to Start Simulation]");
     #endif
 

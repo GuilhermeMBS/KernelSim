@@ -11,7 +11,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdint.h>
 #include <stdbool.h>
 #include <signal.h>
 #include <unistd.h>
@@ -21,6 +20,7 @@
 
 #define PROB_1 10       // Probability of Signal IRQ1 to happen (in %)
 #define PROB_2 5        // Probability of Signal IRQ2 to happen (in %)
+#define PROB_3 50       // Probability of Signal IRQ3 to happen (in %)
 #define RAND_SEED 1     // Random Seed Flag (1 = True / 0 = False)
 
 /**
@@ -63,10 +63,10 @@ main(void)
         
         int prob_recv = (rand() % 100);
         int prob_send = (rand() % 100);
+        int prob_swap = (rand() % 100);
 
         if (prob_recv < PROB_1) _intercontroller_send(INTERCONTROLLER_SIG_IRQ1);
         if (prob_send < PROB_2) _intercontroller_send(INTERCONTROLLER_SIG_IRQ2);
+        if (prob_swap < PROB_3) _intercontroller_send(INTERCONTROLLER_SIG_IRQ3);
     }
-
-    return 0;
 }

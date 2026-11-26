@@ -10,6 +10,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <signal.h>
 #include <unistd.h>
 #include <sys/shm.h>
@@ -18,10 +19,11 @@
 #include "process/child.h"
 #include "utils/debug.h"
 
-#define MAX_ITER        10000   // Maximum number of loop iterations
-#define MIN_ITER        5000    // Minimum number of loop iterations
-#define SLEEP_TIME      500     // Half-cycle sleep time in ms
-#define SYSCALL_PROB    15      // Low probability of a syscall in percentage
+#define MAX_ITER     10000  // Maximum number of loop iterations
+#define MIN_ITER     5000   // Minimum number of loop iterations
+#define SLEEP_TIME   500    // Half-cycle sleep time in ms
+#define SYSCALL_PROB 15     // Probability of a syscall in percentage
+#define MEM_PROB     30     // Probability of a virtual memory page change
 
 static int read_pipe;
 static int write_pipe;
@@ -49,11 +51,19 @@ _generate_iterations(pid_t pid)
  * @return DEBUG_RET_SUCCESS on successful write, exits on failure.
  */
 static DebugRet
-_child_syscall(ChildOp op)
+_child_syscall(int op)
 {
-    printf("[SYSCALL | PC %d] Signal OP %d\n", data->pc, op);
+    if (IS_MEM_SYSCALL(op)) {
+        if (op & CHILD_READ) {
+            printf("[SYSCALL | PC %d] Memory %d Read\n", data->pc, op);
+        } else if (op & CHILD_WRITE) {
+            printf("[SYSCALL | PC %d] Memory %d Write\n", data->pc, op);
+        } else perror("[SYSCALL] Memory Operation Failed");
+    }
 
-    ChildOp tmp = op;
+    else printf("[SYSCALL | PC %d] Signal OP %d\n", data->pc, op);
+
+    int tmp = op;
     ssize_t bytes_written = write(write_pipe, &tmp, sizeof(tmp));
     
     if (bytes_written == -1) {
@@ -81,10 +91,18 @@ _child_loop(int max_iterations)
         data->pc++;
         nanosleep(&ts, NULL);
 
-        int prob = rand() % 100;
-        if (prob < SYSCALL_PROB) {
-            if (prob % 2) {
-                _child_syscall(CHILD_OP_READ);
+        int mem_prob = rand() % 100;
+        if (mem_prob < MEM_PROB) {
+            uint8_t mem_op = (rand() % 16); // 16 is the Page Table Size
+            mem_op |= CHILD_MEM; // Activate memory operation flag
+            (mem_prob % 2) ? (mem_op |= CHILD_READ) : (mem_op |= CHILD_WRITE);
+            _child_syscall(mem_op);
+        }
+
+        int syscall_prob = rand() % 100;
+        if (syscall_prob < SYSCALL_PROB) {
+            if (syscall_prob % 2) {
+                _child_syscall(CHILD_READ);
                 
                 int brother_n;
                 ssize_t bytes_read = read(read_pipe, &brother_n, sizeof(brother_n));
@@ -102,11 +120,12 @@ _child_loop(int max_iterations)
                 }
             }
             
-            else _child_syscall(CHILD_OP_WRITE);
+            else _child_syscall(CHILD_WRITE);
         }
-        
+       
         nanosleep(&ts, NULL);
     }
+
     return 0;
 }
 
@@ -144,6 +163,6 @@ main(int argc, char *argv[])
     raise(SIGSTOP); // Suspends until KernelSim sends SIGCONT
     _child_loop(max_iterations);
 
-    _child_syscall(CHILD_OP_DONE);
+    _child_syscall(CHILD_DONE);
     return 0;
 }
