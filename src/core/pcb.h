@@ -16,11 +16,8 @@
 #include "process/child.h"
 #include "utils/queue.h"
 
-// Total number of simulated application processes.
-#define NUM_CHILDREN 6
-
-// Maximum capacity of the internal kernel queue for peer communication.
-#define BROTHER_PIPE_SIZE 16
+#define NUM_CHILDREN 6          // Total number of simulated application processes.
+#define BROTHER_PIPE_SIZE 16    // Max capacity of the fake brother pipes from kernel.
 
 /**
  * @brief X-Macro list of all children indices.

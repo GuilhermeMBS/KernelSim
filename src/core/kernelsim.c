@@ -36,22 +36,7 @@
 
 // Macro for the Name of the Brother Pipes for X-Macro
 #define BROTHER_PIPES(id)   brother_p##id
-#define BROTHER_IDX(id)     ((id + 1) - 2*(id % 2))         // Brother Index Macro
-
-static pcb_child_t children[NUM_CHILDREN];                  // Children PCB Array
-static pcb_controller_t controller;                         // Intercontroller Pipe
-static child_data_t *shared_context[NUM_CHILDREN];          // Context Pointers
-static int shmids[NUM_CHILDREN];                            // Shared Memory ID
-static int children_done = 0;                               // Counter of children in Done State
-
-// Currently running child ID, or EMPTY if CPU is idle
-static int curr_child = DEBUG_RET_EMPTY_QUEUE;
-static bool running = false;                                // Global Simulation State Flag
-static bool context_triggered = false;                      // CTRL-Z Flag
-
-QUEUE_INIT(children_ready, NUM_CHILDREN);                   // Queue for Ready Processes
-QUEUE_INIT(children_recv, NUM_CHILDREN);                    // Queue for Waiting Recv Syscall
-QUEUE_INIT(children_send, NUM_CHILDREN);                    // Queue for Waiting Send Syscall
+#define BROTHER_IDX(id)     ((id + 1) - 2*(id % 2)) // Brother Index Macro
 
 // Allocate brother pipes (Kernel fake pipes for peer-to-peer data buffering)
 #define X(id) QUEUE_INIT(BROTHER_PIPES(id), BROTHER_PIPE_SIZE);
@@ -64,6 +49,22 @@ static queue_t *brother_pipes[NUM_CHILDREN] = {
     CHILDREN_LIST
 #undef X
 };
+
+static pcb_child_t children[NUM_CHILDREN];                  // Children PCB Array
+static pcb_controller_t controller;                         // Intercontroller Pipe
+static child_data_t *shared_context[NUM_CHILDREN];          // Context Pointers
+static int shmids[NUM_CHILDREN];                            // Shared Memory ID
+static int children_done = 0;                               // Counter of children in Done State
+
+// Currently running child ID, or EMPTY if CPU is idle
+static int curr_child = DEBUG_RET_EMPTY_QUEUE;
+static bool running = false;                                // Global Simulation State Flag
+static bool context_triggered = false;                      // CTRL-Z Flag
+static uint32_t nru_tick_counter = 0;                       // NRU Counter for Reference
+
+QUEUE_INIT(children_ready, NUM_CHILDREN);                   // Queue for Ready Processes
+QUEUE_INIT(children_recv, NUM_CHILDREN);                    // Queue for Waiting Recv Syscall
+QUEUE_INIT(children_send, NUM_CHILDREN);                    // Queue for Waiting Send Syscall
 
 
 /**
@@ -106,7 +107,7 @@ _kernelsim_state(void)
         pcb_child_t child = children[i];
 
         // Must follow the order and use pcb_state_strings
-        printf("%-*d%-*d%-*d%-*d%-*s%-*d%-*d\n",
+        printf("%-*d%-*d%-*d%-*d%-*s%-*d%-*d%-*d%-*d\n",
             DEBUG_COL_WIDTH_CHILD,          i,
             DEBUG_COL_WIDTH_PID,            child.pid,
             DEBUG_COL_WIDTH_PC,             child.ctx.pc,
@@ -209,6 +210,10 @@ _kernelsim_mem_op(uint8_t op)
         case MEMORY_CASE_MISS_CLEAN:
         {
             children[curr_child].data.page_faults++;
+            (IS_CHILD_READ(op)) ?
+                    (children[curr_child].state = PCB_STATE_WAIT_READ_SWAP) :
+                    (children[curr_child].state = PCB_STATE_WAIT_WRITE_SWAP);
+
             break;
         }
 
@@ -231,6 +236,11 @@ _kernelsim_handle_irq(IntercontrollerSig signal)
     switch (signal) {
         case INTERCONTROLLER_SIG_IRQ0:
         {
+            if (++nru_tick_counter >= NRU_RESET_TICKS) {
+                assert(memory_reset_ref() == DEBUG_RET_SUCCESS);
+                nru_tick_counter = 0;
+            }
+            
             // If a child is running, preempt it (Time-slice expired)
             if (curr_child != DEBUG_RET_EMPTY_QUEUE
                 && children[curr_child].state == PCB_STATE_RUNNING) {
@@ -327,6 +337,7 @@ _kernelsim_handle_syscall(uint8_t op)
             assert(queue_put(&children_send, curr_child) == DEBUG_RET_SUCCESS);
             children[curr_child].data.nwrite++;
             children[curr_child].state = PCB_STATE_WAIT_SEND;
+
             break;
         }
 
@@ -335,6 +346,7 @@ _kernelsim_handle_syscall(uint8_t op)
             assert(queue_put(&children_recv, curr_child) == DEBUG_RET_SUCCESS);
             children[curr_child].data.nread++;
             children[curr_child].state = PCB_STATE_WAIT_RECV;
+
             break;
         }
 
@@ -342,27 +354,14 @@ _kernelsim_handle_syscall(uint8_t op)
         {
             children[curr_child].state = PCB_STATE_DONE;
             children_done++;
+            memory_cleanup_child(curr_child);
+
             break;
         }
 
-        // Memory Operation Case or UB
-        default:
-        {
-            if (IS_MEM_SYSCALL(op)) {
-                _kernelsim_mem_op(op);
-
-                (IS_CHILD_READ(op)) ?
-                    (children[curr_child].state = PCB_STATE_WAIT_READ_SWAP) :
-                    (children[curr_child].state = PCB_STATE_WAIT_WRITE_SWAP);
-            }
-            
-            else perror("[Undefined Child OP Signal]");
-        }
+        // Memory Operation
+        default: if (IS_MEM_SYSCALL(op)) _kernelsim_mem_op(op);
     }
-
-    // Don't lose a cycle: voluntarily yield the CPU
-    curr_child = queue_get(&children_ready);
-    if (curr_child != DEBUG_RET_EMPTY_QUEUE) children[curr_child].state = PCB_STATE_RUNNING;
 }
 
 /**

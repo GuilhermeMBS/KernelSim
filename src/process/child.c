@@ -51,19 +51,19 @@ _generate_iterations(pid_t pid)
  * @return DEBUG_RET_SUCCESS on successful write, exits on failure.
  */
 static DebugRet
-_child_syscall(int op)
+_child_syscall(uint8_t op)
 {
     if (IS_MEM_SYSCALL(op)) {
         if (op & CHILD_READ) {
-            printf("[SYSCALL | PC %d] Memory %d Read\n", data->pc, op);
+            printf("[SYSCALL | PC %d] Memory %d Read\n", data->pc, GET_CHILD_PAGE(op));
         } else if (op & CHILD_WRITE) {
-            printf("[SYSCALL | PC %d] Memory %d Write\n", data->pc, op);
+            printf("[SYSCALL | PC %d] Memory %d Write\n", data->pc, GET_CHILD_PAGE(op));
         } else perror("[SYSCALL] Memory Operation Failed");
     }
 
     else printf("[SYSCALL | PC %d] Signal OP %d\n", data->pc, op);
 
-    int tmp = op;
+    uint8_t tmp = op;
     ssize_t bytes_written = write(write_pipe, &tmp, sizeof(tmp));
     
     if (bytes_written == -1) {

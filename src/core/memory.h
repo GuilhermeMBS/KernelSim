@@ -5,6 +5,8 @@
 
 #include "utils/debug.h"
 
+#define NRU_RESET_TICKS 24
+
 // Return cases when there is a request for memory access
 typedef enum
 {
@@ -30,6 +32,12 @@ MemoryCase
 memory_get_page(uint8_t op, int child, int pc);
 
 DebugRet
+memory_reset_ref(void);
+
+DebugRet
 memory_swap_signal(void);
+
+DebugRet
+memory_cleanup_child(int child);
 
 #endif /* MEMORY_H */
