@@ -15,7 +15,7 @@
 #define CHILD_DONE  0x20 // Done Operation Signal
 #define CHILD_MEM   0x10 // Memory Access Operation
 
-// Boolean that verifies the memory syscall flag
+// Verification of each flag and the mask for the page
 #define IS_MEM_SYSCALL(op)  ((op & CHILD_MEM) == CHILD_MEM)
 #define IS_CHILD_WRITE(op)  ((op & CHILD_WRITE) == CHILD_WRITE)
 #define IS_CHILD_READ(op)   ((op & CHILD_READ) == CHILD_READ)

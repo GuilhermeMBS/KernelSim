@@ -197,18 +197,13 @@ _kernelsim_save_ctx(void)
 
 
 static void
-_kernelsim_mem_op(int op)
+_kernelsim_mem_op(uint8_t op)
 {
-    uint8_t page = GET_CHILD_PAGE(op);
-    DebugRet page_code = memory_get_page(&page_table[curr_child][page]);
+    MemoryCase access = memory_get_page(op, curr_child, children[curr_child].ctx.pc);
 
-    switch (page_code) {
+    switch (access) {
         case MEMORY_CASE_HIT:
         {
-            // Set dirty bit to 1 if it's an write operation
-            if (IS_CHILD_WRITE(op)) SET_FRAME_DIRTY(page_table[curr_child][page].frame);
-
-            page_table[curr_child][page].when = children[curr_child].ctx.pc;
             children[curr_child].data.nhit++;
             kill(children[curr_child].pid, SIGCONT);
 
@@ -217,14 +212,18 @@ _kernelsim_mem_op(int op)
 
         case MEMORY_CASE_MISS_CLEAN:
         {
-            // mesmo de hit, praticamente
+            children[curr_child].data.nmiss_clean++;
+            kill(children[curr_child].pid, SIGCONT);
+
+            break;
         }
 
         case MEMORY_CASE_MISS_RDIRTY:
         {
             children[curr_child].state = PCB_STATE_WAIT_READ_SWAP;
             children[curr_child].data.nmiss_dirty++;
-            // queue_put(&children_swap, )
+            // queue_put(&children_swap, );
+
             break;
         }
 
@@ -233,6 +232,7 @@ _kernelsim_mem_op(int op)
             children[curr_child].state = PCB_STATE_WAIT_WRITE_SWAP;
             children[curr_child].data.nmiss_dirty++;
             // queue_put(&children_swap, );
+
             break;
         }
     }
@@ -337,7 +337,7 @@ _kernelsim_handle_irq(IntercontrollerSig signal)
  * @param op The syscall operation requested (CHILD_OP_WRITE or CHILD_OP_READ).
  */
 static void
-_kernelsim_handle_syscall(int op)
+_kernelsim_handle_syscall(uint8_t op)
 {
     kill(children[curr_child].pid, SIGSTOP);
     _kernelsim_save_ctx();
@@ -560,8 +560,8 @@ _kernelsim_engine(void)
      * Validates curr_child to prevent negative index access when CPU is idle (-702)
      */
     if (curr_child != DEBUG_RET_EMPTY_QUEUE && (fds[curr_child].revents & POLLIN)) {
-        int op;
-        int bytes_read = read(fds[curr_child].fd, &op, sizeof(int));
+        uint8_t op;
+        int bytes_read = read(fds[curr_child].fd, &op, sizeof(uint8_t));
         
         if (bytes_read > 0) {
             // Only accept syscalls if the process is genuinely running

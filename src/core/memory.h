@@ -4,7 +4,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "pcb.h"
 #include "utils/debug.h"
 
 /**
@@ -42,18 +41,6 @@ typedef struct
     uint8_t frame;
 } memory_page_t;
 
-uint32_t memory_ram[MEMORY_SIZE];   // Primeiros bits para processo e últimos para a sua página (0-15)
-uint32_t memory_free = 0xFF;        // All 32 RAM slots are initially free
-
-// The Page Table shows where each virtual page is in the RAM
-#define X(id) memory_page_t memory_page_table_##id##[CHILD_NUM_PAGES];
-    CHILDREN_LIST
-#undef X
-memory_page_t *page_table[NUM_CHILDREN] = {
-#define X(id) &memory_page_table_##id##,
-    CHILDREN_LIST
-#undef X
-};
 
 // Gets the RAM's page (index in RAM's array) from 0 to 31
 #define MEMORY_GET_SLOT(frame) (frame & FRAME_SLOT_BITS)
@@ -69,10 +56,11 @@ memory_page_t *page_table[NUM_CHILDREN] = {
  * 0: The page was not modified
  */
 #define MEMORY_IS_DIRTY(frame) ((frame & FRAME_DIRTY_BIT) == true)
+// Activates the dirty flag for the frame
 #define SET_FRAME_DIRTY(frame) (frame |= FRAME_DIRTY_BIT)
 
 
-DebugRet
-memory_get_page(memory_page_t* mem);
+MemoryCase
+memory_get_page(uint8_t op, int child, int pc);
 
 #endif /* MEMORY_H */

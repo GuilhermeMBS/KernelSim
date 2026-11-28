@@ -93,8 +93,9 @@ _child_loop(int max_iterations)
 
         int mem_prob = rand() % 100;
         if (mem_prob < MEM_PROB) {
-            uint8_t mem_op = (rand() % 16); // 16 is the Page Table Size
-            mem_op |= CHILD_MEM; // Activate memory operation flag
+            // One page from the 16 possibilities with memory syscall flag activated
+            uint8_t mem_op = (rand() % 16) | CHILD_MEM;
+
             (mem_prob % 2) ? (mem_op |= CHILD_READ) : (mem_op |= CHILD_WRITE);
             _child_syscall(mem_op);
         }
