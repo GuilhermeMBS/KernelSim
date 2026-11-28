@@ -26,9 +26,9 @@ main(void)
     sleep(1);
     puts("\n[Kernel Simulation Ready]");
 
-    #if DEBUG_BUILD
+#if DEBUG_BUILD
     _wait_enter("[Press ENTER to Start Simulation]");
-    #endif
+#endif
 
     puts("[Starting Kernel Simulation]");
     kernelsim_start();

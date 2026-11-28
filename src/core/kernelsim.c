@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <signal.h>
 #include <errno.h>
+#include <assert.h>
 #include <poll.h>
 #include <sys/ipc.h>
 #include <sys/shm.h>
@@ -51,7 +52,6 @@ static bool context_triggered = false;                      // CTRL-Z Flag
 QUEUE_INIT(children_ready, NUM_CHILDREN);                   // Queue for Ready Processes
 QUEUE_INIT(children_recv, NUM_CHILDREN);                    // Queue for Waiting Recv Syscall
 QUEUE_INIT(children_send, NUM_CHILDREN);                    // Queue for Waiting Send Syscall
-QUEUE_INIT(children_swap, NUM_CHILDREN * CHILD_NUM_PAGES);  // Queue for Swap Syscall
 
 // Allocate brother pipes (Kernel fake pipes for peer-to-peer data buffering)
 #define X(id) QUEUE_INIT(BROTHER_PIPES(id), BROTHER_PIPE_SIZE);
@@ -113,7 +113,9 @@ _kernelsim_state(void)
             DEBUG_COL_WIDTH_N,              child.ctx.n,
             DEBUG_COL_WIDTH_STATE,          pcb_state_strings[child.state],
             DEBUG_COL_WIDTH_READ_SYSCALLS,  child.data.nread,
-            DEBUG_COL_WIDTH_WRITE_SYSCALLS, child.data.nwrite
+            DEBUG_COL_WIDTH_WRITE_SYSCALLS, child.data.nwrite,
+            DEBUG_COL_WIDTH_PAGE_FAULTS,    child.data.page_faults,
+            DEBUG_COL_WIDTH_WSWAP_SYSCALLS, child.data.nswap_dirty
         );
     }
 
@@ -200,41 +202,18 @@ static void
 _kernelsim_mem_op(uint8_t op)
 {
     MemoryCase access = memory_get_page(op, curr_child, children[curr_child].ctx.pc);
+    if (access == MEMORY_CASE_ERR) perror("Memory Get Page Error");
 
-    switch (access) {
-        case MEMORY_CASE_HIT:
-        {
-            children[curr_child].data.nhit++;
-            kill(children[curr_child].pid, SIGCONT);
-
-            break;
-        }
-
+    switch (access) {        
+        case MEMORY_CASE_MISS_DIRTY: children[curr_child].data.nswap_dirty++;
         case MEMORY_CASE_MISS_CLEAN:
         {
-            children[curr_child].data.nmiss_clean++;
-            kill(children[curr_child].pid, SIGCONT);
-
+            children[curr_child].data.page_faults++;
             break;
         }
 
-        case MEMORY_CASE_MISS_RDIRTY:
-        {
-            children[curr_child].state = PCB_STATE_WAIT_READ_SWAP;
-            children[curr_child].data.nmiss_dirty++;
-            // queue_put(&children_swap, );
-
-            break;
-        }
-
-        case MEMORY_CASE_MISS_WDIRTY:
-        {
-            children[curr_child].state = PCB_STATE_WAIT_WRITE_SWAP;
-            children[curr_child].data.nmiss_dirty++;
-            // queue_put(&children_swap, );
-
-            break;
-        }
+        case MEMORY_CASE_MISS_FREE: children[curr_child].data.page_faults++;
+        case MEMORY_CASE_HIT: kill(children[curr_child].pid, SIGCONT);
     }
 }
 
@@ -258,7 +237,7 @@ _kernelsim_handle_irq(IntercontrollerSig signal)
                 kill(children[curr_child].pid, SIGSTOP);
                 _kernelsim_save_ctx();
                 children[curr_child].state = PCB_STATE_READY;
-                queue_put(&children_ready, curr_child);
+                assert(queue_put(&children_ready, curr_child) == DEBUG_RET_SUCCESS);
             }
             
             // Schedule the next ready child
@@ -285,7 +264,7 @@ _kernelsim_handle_irq(IntercontrollerSig signal)
                 write(children[child_to_move].child.to[WRITE], &partner_pc, sizeof(partner_pc));
 
                 children[child_to_move].state = PCB_STATE_READY;
-                queue_put(&children_ready, child_to_move);
+                assert(queue_put(&children_ready, child_to_move) == DEBUG_RET_SUCCESS);
             }
 
             break;
@@ -298,13 +277,12 @@ _kernelsim_handle_irq(IntercontrollerSig signal)
 
             if (child_to_move != DEBUG_RET_EMPTY_QUEUE) {
                 // Deposit data into the internal brother queue
-                queue_put(
-                    children[child_to_move].brother, 
-                    (*shared_context[child_to_move]).pc
-                );
+                assert(
+                queue_put(children[child_to_move].brother, 
+                         (*shared_context[child_to_move]).pc) == DEBUG_RET_SUCCESS);
 
                 children[child_to_move].state = PCB_STATE_READY;
-                queue_put(&children_ready, child_to_move);
+                assert(queue_put(&children_ready, child_to_move) == DEBUG_RET_SUCCESS);
             }
 
             break;
@@ -313,10 +291,11 @@ _kernelsim_handle_irq(IntercontrollerSig signal)
         // SWAP Operation Concluded
         case INTERCONTROLLER_SIG_IRQ3:
         {
-            int child = queue_get(&children_swap);
+            int child_to_move = memory_swap_signal();
 
-            if (child != DEBUG_RET_EMPTY_QUEUE) {
-                // things to do 
+            if (child_to_move != DEBUG_RET_EMPTY_QUEUE) {
+                children[child_to_move].state = PCB_STATE_READY;
+                assert(queue_put(&children_ready, child_to_move) == DEBUG_RET_SUCCESS);
             }
 
             break;
@@ -345,7 +324,7 @@ _kernelsim_handle_syscall(uint8_t op)
     switch (op) {
         case CHILD_WRITE:
         {
-            queue_put(&children_send, curr_child);
+            assert(queue_put(&children_send, curr_child) == DEBUG_RET_SUCCESS);
             children[curr_child].data.nwrite++;
             children[curr_child].state = PCB_STATE_WAIT_SEND;
             break;
@@ -353,7 +332,7 @@ _kernelsim_handle_syscall(uint8_t op)
 
         case CHILD_READ:
         {
-            queue_put(&children_recv, curr_child);
+            assert(queue_put(&children_recv, curr_child) == DEBUG_RET_SUCCESS);
             children[curr_child].data.nread++;
             children[curr_child].state = PCB_STATE_WAIT_RECV;
             break;
@@ -369,7 +348,15 @@ _kernelsim_handle_syscall(uint8_t op)
         // Memory Operation Case or UB
         default:
         {
-            (IS_MEM_SYSCALL(op)) ? _kernelsim_mem_op(op) : perror("[Undefined Child OP Signal]");
+            if (IS_MEM_SYSCALL(op)) {
+                _kernelsim_mem_op(op);
+
+                (IS_CHILD_READ(op)) ?
+                    (children[curr_child].state = PCB_STATE_WAIT_READ_SWAP) :
+                    (children[curr_child].state = PCB_STATE_WAIT_WRITE_SWAP);
+            }
+            
+            else perror("[Undefined Child OP Signal]");
         }
     }
 
@@ -417,20 +404,22 @@ _kernelsim_exec_child(void)
 
         if (pid > 0) {
             // Set PCB Struct for Kernel reference
-            children[i].brother         = brother_pipes[i];
-            children[i].pid             = pid;
-            children[i].state           = PCB_STATE_READY;
-            children[i].data.nread      = 0;
-            children[i].data.nwrite     = 0;
-            children[i].ctx.n           = 0;
-            children[i].ctx.pc          = 0;
+            children[i].brother             = brother_pipes[i];
+            children[i].pid                 = pid;
+            children[i].state               = PCB_STATE_READY;
+            children[i].data.nread          = 0;
+            children[i].data.nwrite         = 0;
+            children[i].data.nswap_dirty    = 0;
+            children[i].data.page_faults    = 0;
+            children[i].ctx.n               = 0;
+            children[i].ctx.pc              = 0;
 
             // Close Child Unused Pipe Ends
             close(children[i].child.to[READ]);
             close(children[i].child.from[WRITE]);
 
             // Add to Ready Queue
-            queue_put(&children_ready, i);
+            assert(queue_put(&children_ready, i) == DEBUG_RET_SUCCESS);
         }
 
         else if (pid == 0) {

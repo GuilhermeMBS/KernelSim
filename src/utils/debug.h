@@ -30,8 +30,8 @@
     X(STATE,          "STATE",          12)                 \
     X(READ_SYSCALLS,  "RECV",            8)                 \
     X(WRITE_SYSCALLS, "SEND",            8)                 \
-    X(RSWAP_SYSCALLS, "SEND",            8)                 \
-    X(WSWAP_SYSCALLS, "SEND",            8)                 \
+    X(PAGE_FAULTS,    "PG_F",            8)                 \
+    X(WSWAP_SYSCALLS, "WSWP",            8)                 \
 
 /**
  * @brief Calculates the total width of the table.

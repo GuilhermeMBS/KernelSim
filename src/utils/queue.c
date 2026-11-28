@@ -17,9 +17,9 @@ DebugRet
 queue_put(queue_t *q, int e)
 {
     if (IS_FULL(q)) {
-        #if DEBUG_QUEUE
+#if DEBUG_QUEUE
         printf("[QUEUE] Full Queue! Insertion of %d canceled.\n", e);
-        #endif
+#endif
         return DEBUG_RET_FULL_QUEUE;
     }
 
@@ -34,9 +34,9 @@ DebugRet
 queue_get(queue_t *q)
 {
     if (IS_EMPTY(q)) {
-        #if DEBUG_QUEUE
+#if DEBUG_QUEUE
         puts("[QUEUE] Empty Queue.");
-        #endif
+#endif
         return DEBUG_RET_EMPTY_QUEUE;
     }
     

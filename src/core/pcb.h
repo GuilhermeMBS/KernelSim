@@ -72,9 +72,8 @@ typedef struct
 {
     int nread;          // Total number of read syscalls executed
     int nwrite;         // Total number of write syscalls executed
-    int nhit;          // Total number of page hits
-    int nmiss_dirty;    // Total number of page substitution in a dirty page
-    int nmiss_clean;    // Total number of page substitution in a clean page
+    int nswap_dirty;    // Total number of page faults in a dirty page
+    int page_faults;    // Total number of page faults (dirty and clean)
 } pcb_data_t;
 
 /**

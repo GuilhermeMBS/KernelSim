@@ -21,11 +21,11 @@
  */
 typedef struct
 {
-    int* buffer; /**< Pointer to the underlying integer array */
-    int start;   /**< Index of the front element */
-    int end;     /**< Index of the next available insertion slot */
-    int size;    /**< Maximum capacity of the queue */
-    int qtd;     /**< Current number of elements in the queue */
+    int* buffer; // Pointer to the underlying integer array
+    int start;   // Index of the front element
+    int end;     // Index of the next available insertion slot
+    int size;    // Maximum capacity of the queue
+    int qtd;     // Current number of elements in the queue
 } queue_t;
 
 /**
@@ -74,7 +74,7 @@ queue_put(queue_t *q, int e);
  * @brief Removes and returns the element at the front of the queue.
  * 
  * @param q Pointer to the queue structure.
- * @return The retrieved integer, or -1 if the queue is empty.
+ * @return The retrieved integer or DEBUG_RET_EMPTY_QUEUE if the queue is empty.
  */
 DebugRet
 queue_get(queue_t *q);
