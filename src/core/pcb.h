@@ -16,7 +16,7 @@
 #include "process/child.h"
 #include "utils/queue.h"
 
-#define NUM_CHILDREN 6          // Total number of simulated application processes.
+#define NUM_CHILDREN 6U         // Total number of simulated application processes.
 #define BROTHER_PIPE_SIZE 16    // Max capacity of the fake brother pipes from kernel.
 
 /**

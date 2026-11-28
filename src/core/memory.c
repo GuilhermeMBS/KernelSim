@@ -6,6 +6,11 @@
 #include "utils/queue.h"
 #include "utils/debug.h"
 
+// Substitute function scope flag: Local (1) or Global (0)
+#ifndef LOCAL_SCOPE
+#define LOCAL_SCOPE       1
+#endif
+
 /**
  * @attention The code is built specifically for a memory size of 32 bytes to match
  * with the memory_free variable and the frame attribute in mem_page_t types.
@@ -13,7 +18,6 @@
  */
 #define MEMORY_SIZE     32
 #define CHILD_NUM_PAGES 16  // Child's page table size
-#define LOCAL_SUB       1   // Substitute function scope: Local (1) or Global (0)
 
 /**
  * @note Swap Queue Element Bits (int of 32 or 16 bits):  
@@ -77,11 +81,27 @@ static uint32_t memory_free = ~0U;      // All 32 RAM slots are initially free
 static uint32_t memory_lock = 0U;       // Memory slots that are waiting for swap
 QUEUE_INIT(memory_swap, NUM_CHILDREN);  // Queue for Swap Syscall
 
+// Wrappers and data structures for the soft floor approach in local substitution
+#if LOCAL_SCOPE
+#define LOCAL_SOFT_FLOOR 4U // Soft Floor for each process in RAM
+/**
+ * Variable that holds the number of frames from each child.
+ * As there are 6 children, each one holds 5 bits (first 5 bits for the first child and
+ * so on), totalizing 30 bits.
+ * @attention If the number of children is greater then 6, the size of the variable must
+ * change (e.g.: uint64_t would hold 12 children and uint128_t holds 25 children).
+ * @note Its name is used in the GET_FRAMES_COUNT wrapper, so they must match.
+ */
+static uint32_t frames_count = 0U;
+static uint8_t reserved_frames = (NUM_CHILDREN * LOCAL_SOFT_FLOOR);
+#define GET_FRAMES_COUNT(child) ((frames_count >> child) & LOCAL_SOFT_FLOOR)
+#endif
+
 /**
  * @brief Uses an NRU algorithm for substitution, that can be local or
- * global depending on the flag LOCAL_SUB.
+ * global depending on the flag LOCAL_SCOPE.
  * 
- * @return Returns if it was a page Hit, Miss Clean or Miss Dirty.
+ * @return Returns if it was a page Miss Clean or Miss Dirty.
  */
 static MemoryCase
 _memory_substitute(int child)
@@ -96,7 +116,7 @@ _memory_substitute(int child)
     for (int i = 0; i < MEMORY_SIZE; i++) {
         // Skips frames locked (swap) or free
         if ((invalid_frames >> i) & 1U) continue;
-#if LOCAL_SUB
+#if LOCAL_SCOPE
         if (memory_ram[i].child != child) continue;
 #endif
 
@@ -125,8 +145,7 @@ _memory_substitute(int child)
         int element = QUEUE_BUILD_ELEMENT(selected_child, 1U, selected_frame, selected_page);
         assert(queue_put(&memory_swap, element) == DEBUG_RET_FULL_QUEUE);
         return MEMORY_CASE_MISS_DIRTY;
-    }
-    else {
+    } else {
         int element = QUEUE_BUILD_ELEMENT(selected_child, 0U, selected_frame, selected_page);
         assert(queue_put(&memory_swap, element) == DEBUG_RET_FULL_QUEUE);
         return MEMORY_CASE_MISS_CLEAN;
@@ -155,6 +174,13 @@ memory_get_page(uint8_t op, int child, int pc)
 
         // Miss with free RAM slot
         else {
+#if LOCAL_SCOPE
+            uint8_t used_frames = GET_FRAMES_COUNT(child);
+
+            if (used_frames < LOCAL_SOFT_FLOOR ||
+                (__builtin_popcount(memory_free) > reserved_frames)) {
+
+#endif
             uint8_t idx = __builtin_ctz(memory_free);   // Finds free spot
             memory_ram[idx].child = child;              // Update RAMs Child
             memory_ram[idx].page = page;                // Update RAMs Page
@@ -164,6 +190,12 @@ memory_get_page(uint8_t op, int child, int pc)
             page_table[child][page].frame = FRAME_SET_VALID(idx);
 
             ret_code = MEMORY_CASE_MISS_FREE;
+#if LOCAL_SCOPE
+                if (used_frames < LOCAL_SOFT_FLOOR) reserved_frames--;
+            }
+            
+            else ret_code = _memory_substitute(child);
+#endif
         }
 
         if (IS_CHILD_READ(op)) (FRAME_SET_CLEAN(page_table[child][page].frame));
@@ -202,9 +234,7 @@ memory_swap_signal(void)
     if (QUEUE_CHECK_COUNT(info)) {
         assert(queue_put(&memory_swap, info) == DEBUG_RET_SUCCESS);
         return DEBUG_RET_EMPTY_QUEUE;
-    }
-
-    else {
+    } else {
         int child = QUEUE_GET_CHILD_IDX(info);
         uint8_t page = QUEUE_GET_PAGE_IDX(info);
         uint8_t idx = QUEUE_GET_RAM_ADD(info);
