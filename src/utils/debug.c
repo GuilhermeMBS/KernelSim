@@ -10,6 +10,7 @@
 
 #include "utils/debug.h"
 
+
 void
 debug_print_table_separator(void)
 {
@@ -19,6 +20,7 @@ debug_print_table_separator(void)
     }
     putchar('\n');
 }
+
 
 void
 debug_print_table_header(void)

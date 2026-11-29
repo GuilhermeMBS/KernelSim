@@ -11,30 +11,24 @@
 #define PCB_H
 
 #include <sys/types.h>
-#include <signal.h>
 
 #include "ipc/pipes.h"
 #include "process/child.h"
-#include "utils/debug.h"
 #include "utils/queue.h"
 
-// Total number of simulated application processes.
-#define NUM_CHILDREN 6
-
-// Maximum capacity of the internal kernel queue for peer communication.
-#define BROTHER_PIPE_SIZE 16
+#define BROTHER_PIPE_SIZE 16    // Max capacity of the fake brother pipes from kernel
 
 /**
  * @brief X-Macro list of all children indices.
- * 
+ *
  * Ensures compile-time generation of exactly NUM_CHILDREN items.
  */
-#define CHILDREN_LIST   \
-    X(0)                \
-    X(1)                \
-    X(2)                \
-    X(3)                \
-    X(4)                \
+#define CHILDREN_LIST           \
+    X(0)                        \
+    X(1)                        \
+    X(2)                        \
+    X(3)                        \
+    X(4)                        \
     X(5)
 
 /**
@@ -42,34 +36,41 @@
  */
 typedef enum
 {
-    PCB_STATE_READY = 0,  // Process is ready to run
-    PCB_STATE_WAIT_RECV,  // Process is blocked waiting for a read (recv)
-    PCB_STATE_WAIT_SEND,  // Process is blocked waiting for a write (send)
-    PCB_STATE_RUNNING,    // Process is currently executing
-    PCB_STATE_DONE        // Process has finished execution
+    PCB_STATE_READY = 0,        // Process is ready to run
+    PCB_STATE_WAIT_RECV,        // Process is blocked waiting for a read (recv)
+    PCB_STATE_WAIT_SEND,        // Process is blocked waiting for a write (send)
+    PCB_STATE_WAIT_READ_SWAP,   // Process is blocked waiting for a swap (read)
+    PCB_STATE_WAIT_WRITE_SWAP,  // Process is blocked waiting for a swap (write)
+    PCB_STATE_RUNNING,          // Process is currently executing
+    PCB_STATE_DONE              // Process has finished execution
 } PcbState;
 
 /**
  * @brief String representations of PcbState for debug visualization.
- * 
- * Uses designated initializers to ensure strict mapping regardless of 
+ *
+ * Uses designated initializers to ensure strict mapping regardless of
  * the enum declaration order.
  */
 static const char * const pcb_state_strings[] = {
-    [PCB_STATE_READY]       = "READY",
-    [PCB_STATE_WAIT_RECV]   = "WAIT_RECV",
-    [PCB_STATE_WAIT_SEND]   = "WAIT_SEND",
-    [PCB_STATE_RUNNING]     = "RUNNING",
-    [PCB_STATE_DONE]        = "DONE"
+    [PCB_STATE_READY]           = "READY",
+    [PCB_STATE_WAIT_RECV]       = "WAIT_RECV",
+    [PCB_STATE_WAIT_SEND]       = "WAIT_SEND",
+    [PCB_STATE_WAIT_READ_SWAP]  = "WAIT_RSWP",
+    [PCB_STATE_WAIT_WRITE_SWAP] = "WAIT_WSWP",
+    [PCB_STATE_RUNNING]         = "RUNNING",
+    [PCB_STATE_DONE]            = "DONE"
 };
 
 /**
- * @brief System call statistics for a process.
+ * @brief System call and virtual memory statistics for a process.
  */
 typedef struct
 {
-    int nread;            // Total number of read syscalls executed
-    int nwrite;           // Total number of write syscalls executed
+    int nread;          // Total number of read syscalls executed
+    int nwrite;         // Total number of write syscalls executed
+    int nswap_dirty;    // Total number of page faults on a dirty victim (2x IRQ3)
+    int page_faults;    // Total number of page faults (free, clean, and dirty)
+    int last_mem;       // Most recently accessed virtual page index (-1 if none)
 } pcb_data_t;
 
 /**
@@ -77,12 +78,12 @@ typedef struct
  */
 typedef struct
 {
-    pipe_t child;         // Kernel-to-Child bidirectional IPC pipe
-    queue_t* brother;     // Kernel internal buffer simulating the peer-to-peer pipe
-    pcb_data_t data;      // Statistics on performed system calls
-    child_data_t ctx;     // Saved execution context (PC and N)
-    pid_t pid;            // Native OS process ID
-    PcbState state;       // Current scheduling state
+    pipe_t child;       // Kernel-to-Child bidirectional IPC pipe
+    queue_t *brother;   // Kernel internal buffer simulating the peer-to-peer pipe
+    pcb_data_t data;    // Statistics on performed system calls and page faults
+    child_data_t ctx;   // Saved execution context (PC and N)
+    pid_t pid;          // Native OS process ID
+    PcbState state;     // Current scheduling state
 } pcb_child_t;
 
 /**
@@ -90,8 +91,8 @@ typedef struct
  */
 typedef struct
 {
-    pipe_t child;         // Kernel-to-Controller bidirectional IPC pipe
-    pid_t pid;            // Native OS process ID of the controller
+    pipe_t child;       // Kernel-to-Controller bidirectional IPC pipe
+    pid_t pid;          // Native OS process ID of the controller
 } pcb_controller_t;
 
 #endif /* PCB_H */
