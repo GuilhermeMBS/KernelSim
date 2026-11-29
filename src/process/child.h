@@ -10,6 +10,8 @@
 #ifndef CHILD_H
 #define CHILD_H
 
+#define NUM_CHILDREN 6          // Total number of simulated application processes.
+
 #define CHILD_WRITE 0x80 // Write Operation Signal
 #define CHILD_READ  0x40 // Read Operation Signal
 #define CHILD_DONE  0x20 // Done Operation Signal

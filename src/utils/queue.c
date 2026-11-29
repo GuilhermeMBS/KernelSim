@@ -1,17 +1,15 @@
 /**
  * @file queue.c
- * @brief Implementation of the circular queue operations.
+ * @brief Implementation of static circular FIFO queue operations.
  */
 
 #include <stdio.h>
 
 #include "utils/queue.h"
 
-/** @brief Checks if the queue has reached its maximum capacity. */
-#define IS_FULL(q) ((q)->qtd == (q)->size)
-
-/** @brief Checks if the queue is completely empty. */
+#define IS_FULL(q)  ((q)->qtd == (q)->size)
 #define IS_EMPTY(q) ((q)->qtd == 0)
+
 
 DebugRet
 queue_put(queue_t *q, int e)
@@ -26,9 +24,10 @@ queue_put(queue_t *q, int e)
     q->buffer[q->end] = e;
     q->end = (q->end + 1) % q->size;
     q->qtd++;
-    
+
     return DEBUG_RET_SUCCESS;
 }
+
 
 DebugRet
 queue_get(queue_t *q)
@@ -39,11 +38,11 @@ queue_get(queue_t *q)
 #endif
         return DEBUG_RET_EMPTY_QUEUE;
     }
-    
+
     int idx = q->start;
     q->start = (q->start + 1) % q->size;
     q->qtd--;
-    
+
     return q->buffer[idx];
 }
 

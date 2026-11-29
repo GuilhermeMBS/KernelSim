@@ -60,7 +60,6 @@ static int children_done = 0;                               // Counter of childr
 static int curr_child = DEBUG_RET_EMPTY_QUEUE;
 static bool running = false;                                // Global Simulation State Flag
 static bool context_triggered = false;                      // CTRL-Z Flag
-static uint32_t nru_tick_counter = 0;                       // NRU Counter for Reference
 
 QUEUE_INIT(children_ready, NUM_CHILDREN);                   // Queue for Ready Processes
 QUEUE_INIT(children_recv, NUM_CHILDREN);                    // Queue for Waiting Recv Syscall
@@ -236,10 +235,7 @@ _kernelsim_handle_irq(IntercontrollerSig signal)
     switch (signal) {
         case INTERCONTROLLER_SIG_IRQ0:
         {
-            if (++nru_tick_counter >= NRU_RESET_TICKS) {
-                assert(memory_reset_ref() == DEBUG_RET_SUCCESS);
-                nru_tick_counter = 0;
-            }
+            assert(memory_tick() == DEBUG_RET_SUCCESS);
             
             // If a child is running, preempt it (Time-slice expired)
             if (curr_child != DEBUG_RET_EMPTY_QUEUE
@@ -362,6 +358,10 @@ _kernelsim_handle_syscall(uint8_t op)
         // Memory Operation
         default: if (IS_MEM_SYSCALL(op)) _kernelsim_mem_op(op);
     }
+
+    // Don't lose a cycle: Voluntarily yield the CPU
+    curr_child = queue_get(&children_ready);
+    if (curr_child != DEBUG_RET_EMPTY_QUEUE) children[curr_child].state = PCB_STATE_RUNNING;
 }
 
 /**
