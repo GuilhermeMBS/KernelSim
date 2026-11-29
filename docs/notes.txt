@@ -2,14 +2,13 @@ FALTA FAZER:
 1. Colocar prints como logs da flag de debug;
 2. Trocar tipos por portáteis (int32_t, etc);
 3. Colocar documentação em .md
+4. Colocar print do estado da memória
+6. Calcular todas as outras variáveis de acesso da memória
 
 feature flags
-conferência de número par (X-Macro)
+conferência de número par para filhos (X-Macro)
 otimização fechamento de pipe (flag done)
-Padronizar comentários
 
 Criar estado IDLE (print)
-Consertar print curr_child
-Fazer Logs (Debug)
-Fazer md de uso
+Colocar print curr_child
 Oficializar repo

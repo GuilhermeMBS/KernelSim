@@ -29,7 +29,7 @@ main(void)
     kernelsim_init();
 
 #ifndef BENCHMARK
-    puts("[Kernel Simulation Ready]");
+    puts("\n[Kernel Simulation Ready]");
     puts("[Press ENTER to Start Simulation]");
     getchar();
     puts("[Starting Kernel Simulation]");

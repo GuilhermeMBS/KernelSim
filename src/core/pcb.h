@@ -16,11 +16,11 @@
 #include "process/child.h"
 #include "utils/queue.h"
 
-#define BROTHER_PIPE_SIZE 16    // Max capacity of the fake brother pipes from kernel.
+#define BROTHER_PIPE_SIZE 16    // Max capacity of the fake brother pipes from kernel
 
 /**
  * @brief X-Macro list of all children indices.
- * 
+ *
  * Ensures compile-time generation of exactly NUM_CHILDREN items.
  */
 #define CHILDREN_LIST           \
@@ -47,8 +47,8 @@ typedef enum
 
 /**
  * @brief String representations of PcbState for debug visualization.
- * 
- * Uses designated initializers to ensure strict mapping regardless of 
+ *
+ * Uses designated initializers to ensure strict mapping regardless of
  * the enum declaration order.
  */
 static const char * const pcb_state_strings[] = {
@@ -62,14 +62,15 @@ static const char * const pcb_state_strings[] = {
 };
 
 /**
- * @brief System call statistics for a process.
+ * @brief System call and virtual memory statistics for a process.
  */
 typedef struct
 {
     int nread;          // Total number of read syscalls executed
     int nwrite;         // Total number of write syscalls executed
-    int nswap_dirty;    // Total number of page faults in a dirty page
-    int page_faults;    // Total number of page faults (dirty and clean)
+    int nswap_dirty;    // Total number of page faults on a dirty victim (2x IRQ3)
+    int page_faults;    // Total number of page faults (free, clean, and dirty)
+    int last_mem;       // Most recently accessed virtual page index (-1 if none)
 } pcb_data_t;
 
 /**
@@ -77,12 +78,12 @@ typedef struct
  */
 typedef struct
 {
-    pipe_t child;         // Kernel-to-Child bidirectional IPC pipe
-    queue_t* brother;     // Kernel internal buffer simulating the peer-to-peer pipe
-    pcb_data_t data;      // Statistics on performed system calls
-    child_data_t ctx;     // Saved execution context (PC and N)
-    pid_t pid;            // Native OS process ID
-    PcbState state;       // Current scheduling state
+    pipe_t child;       // Kernel-to-Child bidirectional IPC pipe
+    queue_t *brother;   // Kernel internal buffer simulating the peer-to-peer pipe
+    pcb_data_t data;    // Statistics on performed system calls and page faults
+    child_data_t ctx;   // Saved execution context (PC and N)
+    pid_t pid;          // Native OS process ID
+    PcbState state;     // Current scheduling state
 } pcb_child_t;
 
 /**
@@ -90,8 +91,8 @@ typedef struct
  */
 typedef struct
 {
-    pipe_t child;         // Kernel-to-Controller bidirectional IPC pipe
-    pid_t pid;            // Native OS process ID of the controller
+    pipe_t child;       // Kernel-to-Controller bidirectional IPC pipe
+    pid_t pid;          // Native OS process ID of the controller
 } pcb_controller_t;
 
 #endif /* PCB_H */

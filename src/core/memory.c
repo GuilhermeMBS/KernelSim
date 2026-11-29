@@ -22,13 +22,18 @@
 #define LOCAL_SCOPE       1
 #endif
 
+// Tie-breaker timestamp mode: Global monotonic wall-clock (1) or Child PC (0)
+#ifndef GLOBAL_WALL_CLOCK
+#define GLOBAL_WALL_CLOCK 0
+#endif
+
 /**
  * @attention Built specifically for a RAM size of 32 frames so that the
  * memory_free and memory_lock bitmasks map 1-to-1 onto uint32_t and the
  * RAM index fits in the 5 LSB of memory_page_t.frame.
  */
-#define MEMORY_SIZE     32
-#define CHILD_NUM_PAGES 16  // Child's page table size
+#define MEMORY_SIZE           32
+#define CHILD_NUM_PAGES       16  // Child's page table size
 #define IS_VALID_CHILD(child) (((child) >= 0) && ((child) < NUM_CHILDREN))
 
 /**
@@ -68,7 +73,7 @@
  */
 typedef struct
 {
-    uint32_t when;  // Most recent child's PC when this page accessed its frame in RAM
+    uint32_t when;  // Access timestamp (wall-clock or child PC) of most recent RAM access
     /**
      * @attention Bit 7 (MSB) is the validity bit (page present in RAM), bit 6
      * is the NRU reference bit, bit 5 is the dirty/modify bit (written while
@@ -94,12 +99,20 @@ static memory_page_t page_table[NUM_CHILDREN][CHILD_NUM_PAGES] = { 0 };
 static memory_frame_t memory_ram[MEMORY_SIZE] = { 0 };
 static uint32_t memory_free = ~0U;      // Bit i == 1 means RAM[i] is free
 static uint32_t memory_lock = 0U;       // Bit i == 1 means RAM[i] is locked in swap
-static uint32_t nru_tick_counter = 0;   // NRU Counter for Reference
+static uint32_t nru_tick_counter = 0U;  // Counter of IRQ0 ticks for NRU reference reset
 QUEUE_INIT(memory_swap, NUM_CHILDREN);  // FIFO wait queue for swap operations
+
+#if GLOBAL_WALL_CLOCK
+static uint32_t mem_clock = 0U;         // Global monotonic counter across all accesses
+#endif
 
 // Wrappers and data structures for the soft floor approach in local substitution
 #if LOCAL_SCOPE
-#define LOCAL_SOFT_FLOOR 4  // Soft floor of guaranteed frames per active child in RAM
+
+#ifndef LOCAL_SOFT_FLOOR
+// Soft floor of guaranteed frames per active child
+#define LOCAL_SOFT_FLOOR 4
+#endif
 
 /**
  * Packed bitfield storing the number of owned RAM frames per child.
@@ -128,7 +141,7 @@ static MemoryCase
 _memory_substitute(int child, uint8_t page)
 {
     uint32_t invalid_frames = (memory_free | memory_lock);
-    uint32_t best_when = UINT32_MAX;        // Oldest PC tie-breaker within same NRU class
+    uint32_t best_when = UINT32_MAX;        // Oldest timestamp tie-breaker within same class
     uint8_t best_criteria = UINT8_MAX;      // Lowest (R, M) class wins eviction
     uint8_t selected_frame = UINT8_MAX;
     uint8_t selected_child, selected_page, criteria;
@@ -157,7 +170,7 @@ _memory_substitute(int child, uint8_t page)
     }
 
     if (selected_frame == UINT8_MAX) {
-        perror("Asked for substitution, but no victim could be found.\n");
+        fprintf(stderr, "[MEM] Asked for substitution, but no victim could be found.\n");
         return MEMORY_CASE_ERR;
     }
 
@@ -170,13 +183,19 @@ _memory_substitute(int child, uint8_t page)
 
     bool is_dirty = FRAME_IS_DIRTY(page_table[selected_child][selected_page].frame);
     int element = QUEUE_BUILD_ELEMENT(child, is_dirty, selected_frame, page);
-    assert(queue_put(&memory_swap, element) == DEBUG_RET_SUCCESS);
+    DebugRet qret = queue_put(&memory_swap, element);
+    assert(qret == DEBUG_RET_SUCCESS);
+    (void)qret;
 
     return is_dirty ? MEMORY_CASE_MISS_DIRTY : MEMORY_CASE_MISS_CLEAN;
 }
 
-
-DebugRet
+/**
+ * @brief Clears the NRU reference bit (R) of all occupied, unlocked RAM frames.
+ *
+ * @return DEBUG_RET_SUCCESS on success.
+ */
+static DebugRet
 _memory_reset_reference(void)
 {
     uint32_t invalid_frames = (memory_free | memory_lock);
@@ -198,7 +217,7 @@ DebugRet
 memory_tick(void)
 {
     if (++nru_tick_counter >= NRU_RESET_TICKS) {
-        _memory_reset_ref();
+        _memory_reset_reference();
         nru_tick_counter = 0U;
     }
 
@@ -214,13 +233,20 @@ memory_get_page(uint8_t op, int child, int pc)
         return MEMORY_CASE_ERR;
     }
 
+#if GLOBAL_WALL_CLOCK
+    uint32_t access_time = ++mem_clock;
+    (void)pc;
+#else
+    uint32_t access_time = (uint32_t)pc;
+#endif
+
     uint8_t page = GET_CHILD_PAGE(op);
     uint8_t frame = page_table[child][page].frame;
     MemoryCase ret_code = MEMORY_CASE_ERR;
 
     // Memory Hit
     if (FRAME_IS_VALID(frame)) {
-        page_table[child][page].when = pc;
+        page_table[child][page].when = access_time;
         FRAME_SET_REF(page_table[child][page].frame);
         ret_code = MEMORY_CASE_HIT;
     }
@@ -257,7 +283,7 @@ memory_get_page(uint8_t op, int child, int pc)
 
         if (ret_code == MEMORY_CASE_ERR) return ret_code;
 
-        page_table[child][page].when = pc;
+        page_table[child][page].when = access_time;
         if (IS_CHILD_READ(op)) FRAME_SET_CLEAN(page_table[child][page].frame);
     }
 
@@ -276,7 +302,9 @@ memory_swap_signal(void)
     // First IRQ3 of a dirty replacement: writeback finished, re-enqueue for swap-in read
     if (QUEUE_CHECK_COUNT(info)) {
         QUEUE_REDUCE_COUNT(info);
-        assert(queue_put(&memory_swap, info) == DEBUG_RET_SUCCESS);
+        DebugRet qret = queue_put(&memory_swap, info);
+        assert(qret == DEBUG_RET_SUCCESS);
+        (void)qret;
 
         return DEBUG_RET_EMPTY_QUEUE;
     } else {
