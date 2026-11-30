@@ -212,7 +212,7 @@ test_valid_signals(void)
 
     assert(waitpid(pid, &status, WUNTRACED) == pid);
 
-    int signals[3] = {0, 0, 0};
+    int signals[4] = {0, 0, 0, 0};
     kill(pid, SIGCONT);
 
     for (int i = 0; i < 100; i++) {
@@ -220,15 +220,16 @@ test_valid_signals(void)
         int result = read_signal(fd, &signal, TIME_SLICE + 500);
 
         assert(result == 1);
-        assert(signal == INTERCONTROLLER_SIG_IRQ0 || signal == INTERCONTROLLER_SIG_IRQ1 || signal == INTERCONTROLLER_SIG_IRQ2);
+        assert(signal == INTERCONTROLLER_SIG_IRQ0 || signal == INTERCONTROLLER_SIG_IRQ1 || signal == INTERCONTROLLER_SIG_IRQ2 || signal == INTERCONTROLLER_SIG_IRQ3);
 
         if (signal == INTERCONTROLLER_SIG_IRQ0) signals[0]++;
         else if (signal == INTERCONTROLLER_SIG_IRQ1) signals[1]++;
+        else if (signal == INTERCONTROLLER_SIG_IRQ3) signals[3]++;
         else signals[2]++;
     }
 
     printf("\n");
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         printf("\t\tIRQ%d: %d\n", i, signals[i]);
         assert(signals[i] != 0);
     }
