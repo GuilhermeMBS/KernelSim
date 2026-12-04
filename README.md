@@ -34,7 +34,7 @@ KernelSim/
 │   ├── academics/           # Academic reports and specs
 │   │   ├── spec1.pdf / spec2.pdf
 │   │   ├── Two reports in pdf
-│   │   └── notex.txt        # Personal notebook used during the project development
+│   │   └── notes.txt        # Personal notebook used during the project development
 │   ├── kernelsim.md         # Core kernel, scheduler, IPC, and signal handling
 │   ├── memory.md            # VMM architecture, bit-packing, NRU, and Soft Floor
 │   ├── make.md              # Build targets, compile-time flags, and benchmark setup
