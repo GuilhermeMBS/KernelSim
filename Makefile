@@ -16,6 +16,7 @@ LOCAL_SOFT_FLOOR  ?= 4
 # ==============================================================================
 BIN_DIR      := bin
 BENCH_DIR    := $(BIN_DIR)/bench
+MOCK_DIR     := $(BIN_DIR)/mocks
 BUILD_DIR    := build
 OUT_DIR      := out
 TEST_DIR     := tests
@@ -37,7 +38,7 @@ KERNEL_OBJECTS := $(KERNEL_SOURCES:src/%.c=$(BUILD_DIR)/%.o)
 # ==============================================================================
 # Default and Policy Targets
 # ==============================================================================
-.PHONY: all local global benchmark clean clean_out help
+.PHONY: all local global benchmark mock_env clean clean_out help
 
 all: $(BIN_DIR)/kernel $(BIN_DIR)/child $(BIN_DIR)/intercontroller
 
@@ -115,6 +116,32 @@ benchmark:
 	cat "$$BENCH_FILE"
 
 # ==============================================================================
+# Mock Integration Environment
+# ==============================================================================
+MOCK_KERNEL_SOURCES := \
+	tests/mocks/mock_main.c \
+	src/core/kernelsim.c \
+	src/core/memory.c \
+	src/ipc/pipes.c \
+	src/utils/queue.c \
+	src/utils/debug.c
+
+MOCK_FLAGS := $(CFLAGS) \
+	-DLOCAL_SCOPE=$(LOCAL_SCOPE) \
+	-DGLOBAL_WALL_CLOCK=$(GLOBAL_WALL_CLOCK) \
+	-DLOCAL_SOFT_FLOOR=$(LOCAL_SOFT_FLOOR) \
+	-DCHILD_BIN=\"./$(MOCK_DIR)/child\" \
+	-DCONTROLLER_BIN=\"./$(MOCK_DIR)/intercontroller\"
+
+mock_env:
+	@mkdir -p $(MOCK_DIR)
+	@echo "=== Building Mock Integration Environment (LOCAL_SCOPE=$(LOCAL_SCOPE)) ==="
+	$(CC) $(CFLAGS) tests/mocks/mock_child.c -o $(MOCK_DIR)/child
+	$(CC) $(CFLAGS) tests/mocks/mock_intercontroller.c -o $(MOCK_DIR)/intercontroller
+	$(CC) $(MOCK_FLAGS) $(MOCK_KERNEL_SOURCES) -o $(MOCK_DIR)/kernel
+	@echo "Mock binaries ready. Run directly with: ./$(MOCK_DIR)/kernel"
+
+# ==============================================================================
 # Testing Suite
 # ==============================================================================
 .PHONY: test_intercontroller test_pipes test_queues test_child test_all
@@ -164,6 +191,8 @@ help:
 	@echo "  make global             - Builds simulator with NRU Global replacement policy"
 	@echo "  ./run.sh [local|global] - Compiles and runs interactively with CTRL-Z support"
 	@echo "  make benchmark          - Runs 3x Local vs Global benchmark into $(OUT_DIR)/"
+	@echo "  make mock_env           - Builds isolated mock binaries into $(MOCK_DIR)/"
 	@echo "  make test_all           - Compiles and runs all unit test suites"
 	@echo "  make clean              - Removes build artifacts and binaries (keeps $(OUT_DIR)/)"
 	@echo "  make clean_out          - Removes saved benchmark outputs in $(OUT_DIR)/"
+	
