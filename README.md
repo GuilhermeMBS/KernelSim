@@ -31,12 +31,14 @@ KernelSim/
 ├── Makefile                 # Build system (local, global, benchmark, unit tests)
 ├── run.sh                   # Interactive runner using `exec` for clean CTRL-Z support
 ├── docs/                    # Technical documentation, specs, and academic reports
+│   ├── academics/           # Academic reports and specs
+│   │   ├── spec1.pdf / spec2.pdf
+│   │   ├── Two reports in pdf
+│   │   └── notex.txt        # Personal notebook used during the project development
 │   ├── kernelsim.md         # Core kernel, scheduler, IPC, and signal handling
 │   ├── memory.md            # VMM architecture, bit-packing, NRU, and Soft Floor
 │   ├── make.md              # Build targets, compile-time flags, and benchmark setup
 │   ├── tests.md             # Unit test suites and mock environment
-│   ├── spec1.pdf / spec2.pdf
-│   └── Trabalho01 / Trabalho02 reports (.pdf)
 ├── out/                     # Timestamped benchmark outputs (Local vs. Global)
 ├── src/
 │   ├── main.c               # Entry point and interactive/benchmark bootstrap
